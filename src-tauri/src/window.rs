@@ -2,6 +2,15 @@
 use tauri::LogicalPosition;
 use tauri::{App, AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
+#[cfg(target_os = "windows")]
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(target_os = "windows")]
+use windows::Win32::Foundation::HWND;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+};
+
 // The offset from the top of the screen to the window
 const TOP_OFFSET: i32 = 54;
 
@@ -19,11 +28,9 @@ pub fn setup_main_window(app: &mut App) -> Result<(), Box<dyn std::error::Error>
 
     position_window_top_center(&window, TOP_OFFSET)?;
 
-    // Set window as non-focusable on Windows
-    // #[cfg(target_os = "windows")]
-    // {
-    //     let _ = window.set_focusable(false);
-    // }
+    // Apply WS_EX_NOACTIVATE on Windows to prevent focus stealing
+    #[cfg(target_os = "windows")]
+    apply_noactivate_style(&window);
 
     Ok(())
 }
@@ -89,11 +96,13 @@ pub fn open_dashboard(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(dashboard_window) = app.get_webview_window("dashboard") {
         // Window exists, just focus and show it
         dashboard_window
-            .set_focus()
-            .map_err(|e| format!("Failed to focus dashboard window: {}", e))?;
-        dashboard_window
             .show()
             .map_err(|e| format!("Failed to show dashboard window: {}", e))?;
+        if !cfg!(target_os = "windows") {
+            dashboard_window
+                .set_focus()
+                .map_err(|e| format!("Failed to focus dashboard window: {}", e))?;
+        }
     } else {
         // Window doesn't exist, create it with platform-aware defaults
         create_dashboard_window(&app)
@@ -118,9 +127,11 @@ pub fn toggle_dashboard(app: tauri::AppHandle) -> Result<(), String> {
                 dashboard_window
                     .show()
                     .map_err(|e| format!("Failed to show dashboard window: {}", e))?;
-                dashboard_window
-                    .set_focus()
-                    .map_err(|e| format!("Failed to focus dashboard window: {}", e))?;
+                if !cfg!(target_os = "windows") {
+                    dashboard_window
+                        .set_focus()
+                        .map_err(|e| format!("Failed to focus dashboard window: {}", e))?;
+                }
             }
             Err(e) => {
                 return Err(format!("Failed to check dashboard visibility: {}", e));
@@ -192,5 +203,28 @@ pub fn create_dashboard_window<R: Runtime>(
         .content_protected(true)
         .visible(true);
 
+    // Create without OS activation managed by set_focus guards elsewhere
+
     base_builder.build()
+}
+
+#[cfg(target_os = "windows")]
+pub fn apply_noactivate_style(window: &WebviewWindow) {
+    unsafe {
+        // Get the HWND from the raw window handle
+        if let Ok(handle) = window.window_handle() {
+            if let RawWindowHandle::Win32(win32_handle) = handle.as_raw() {
+                let hwnd = HWND(win32_handle.hwnd.get() as isize);
+                
+                // Get current extended window styles
+                let current_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                
+                // Add WS_EX_NOACTIVATE flag
+                let new_style = current_style | WS_EX_NOACTIVATE.0 as isize;
+                
+                // Apply the new style
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
+            }
+        }
+    }
 }

@@ -119,27 +119,34 @@ pub async fn start_screen_capture(app: tauri::AppHandle) -> Result<(), String> {
 
         let window_label = format!("capture-overlay-{}", idx);
 
-        let overlay =
-            WebviewWindowBuilder::new(&app, &window_label, WebviewUrl::App("index.html".into()))
-                .title("Screen Capture")
-                .inner_size(logical_width, logical_height)
-                .position(logical_x, logical_y)
-                .transparent(true)
-                .always_on_top(true)
-                .decorations(false)
-                .skip_taskbar(true)
-                .resizable(false)
-                .closable(false)
-                .minimizable(false)
-                .maximizable(false)
-                .visible(false)
-                .focused(true)
-                .accept_first_mouse(true)
-                .build()
-                .map_err(|e| {
-                    state.overlay_active.store(false, Ordering::SeqCst);
-                    format!("Failed to create overlay window {}: {}", idx, e)
-                })?;
+        let builder = WebviewWindowBuilder::new(
+            &app,
+            &window_label,
+            WebviewUrl::App("index.html".into()),
+        )
+        .title("Screen Capture")
+        .inner_size(logical_width, logical_height)
+        .position(logical_x, logical_y)
+        .transparent(true)
+        .always_on_top(true)
+        .decorations(false)
+        .skip_taskbar(true)
+        .resizable(false)
+        .closable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .visible(false)
+        .accept_first_mouse(true);
+
+        #[cfg(target_os = "windows")]
+        let builder = builder.focused(false);
+        #[cfg(not(target_os = "windows"))]
+        let builder = builder.focused(true);
+
+        let overlay = builder.build().map_err(|e| {
+            state.overlay_active.store(false, Ordering::SeqCst);
+            format!("Failed to create overlay window {}: {}", idx, e)
+        })?;
 
         // Wait a short moment for content to load before showing
         thread::sleep(Duration::from_millis(100));
@@ -147,8 +154,12 @@ pub async fn start_screen_capture(app: tauri::AppHandle) -> Result<(), String> {
         overlay.show().ok();
         overlay.set_always_on_top(true).ok();
 
+        // Do not steal focus on Windows; only request attention
         if monitor.is_primary() {
-            overlay.set_focus().ok();
+            #[cfg(not(target_os = "windows"))]
+            {
+                overlay.set_focus().ok();
+            }
             overlay
                 .request_user_attention(Some(tauri::UserAttentionType::Critical))
                 .ok();
@@ -162,7 +173,10 @@ pub async fn start_screen_capture(app: tauri::AppHandle) -> Result<(), String> {
         if monitor.is_primary() {
             let window_label = format!("capture-overlay-{}", idx);
             if let Some(window) = app.get_webview_window(&window_label) {
-                window.set_focus().ok();
+                #[cfg(not(target_os = "windows"))]
+                {
+                    window.set_focus().ok();
+                }
             }
             break;
         }

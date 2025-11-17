@@ -254,9 +254,12 @@ export const useCompletion = () => {
 
         setState((prev) => ({ ...prev, isLoading: false }));
 
-        // Focus input after AI response is complete
+        // Focus input after AI response is complete (avoid forcing focus on Windows)
         setTimeout(() => {
-          inputRef.current?.focus();
+          const platform = navigator.platform.toLowerCase();
+          if (!platform.includes("win")) {
+            inputRef.current?.focus();
+          }
         }, 100);
 
         // Save the conversation after successful completion
@@ -641,9 +644,12 @@ export const useCompletion = () => {
 
             setState((prev) => ({ ...prev, isLoading: false }));
 
-            // Focus input after screenshot AI response is complete
+            // Focus input after screenshot AI response is complete (avoid forcing focus on Windows)
             setTimeout(() => {
-              inputRef.current?.focus();
+              const platform = navigator.platform.toLowerCase();
+              if (!platform.includes("win")) {
+                inputRef.current?.focus();
+              }
             }, 100);
 
             // Save the conversation after successful completion

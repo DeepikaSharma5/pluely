@@ -11,6 +11,8 @@ use tokio::time::{sleep, Duration};
 use tauri_nspanel::ManagerExt;
 
 use crate::window::create_dashboard_window;
+#[cfg(target_os = "windows")]
+use crate::window::apply_noactivate_style;
 // State for window visibility
 pub struct WindowVisibility {
     #[allow(dead_code)]
@@ -203,12 +205,13 @@ fn handle_toggle_window<R: Runtime>(app: &AppHandle<R>) {
         }
 
         if !*is_hidden {
+            // Reapply WS_EX_NOACTIVATE before showing to ensure it's maintained
+            apply_noactivate_style(&window);
+            
             if let Err(e) = window.show() {
                 eprintln!("Failed to show window: {}", e);
             }
-            if let Err(e) = window.set_focus() {
-                eprintln!("Failed to focus window: {}", e);
-            }
+            // Avoid stealing focus on Windows; let user keep active app
             if let Err(e) = window.emit("focus-text-input", json!({})) {
                 eprintln!("Failed to emit focus-text-input event: {}", e);
             }
@@ -235,8 +238,10 @@ fn handle_toggle_window<R: Runtime>(app: &AppHandle<R>) {
                 eprintln!("Failed to show window: {}", e);
             }
 
-            if let Err(e) = window.set_focus() {
-                eprintln!("Failed to focus window: {}", e);
+            if cfg!(not(target_os = "windows")) {
+                if let Err(e) = window.set_focus() {
+                    eprintln!("Failed to focus window: {}", e);
+                }
             }
 
             #[cfg(target_os = "macos")]
@@ -258,11 +263,16 @@ fn handle_audio_shortcut<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         // Ensure window is visible
         if let Ok(false) = window.is_visible() {
+            #[cfg(target_os = "windows")]
+            apply_noactivate_style(&window);
+            
             if let Err(_e) = window.show() {
                 return;
             }
-            if let Err(e) = window.set_focus() {
-                eprintln!("Failed to focus window: {}", e);
+            if cfg!(not(target_os = "windows")) {
+                if let Err(e) = window.set_focus() {
+                    eprintln!("Failed to focus window: {}", e);
+                }
             }
         }
 
@@ -288,12 +298,17 @@ fn handle_system_audio_shortcut<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         // Ensure window is visible
         if let Ok(false) = window.is_visible() {
+            #[cfg(target_os = "windows")]
+            apply_noactivate_style(&window);
+            
             if let Err(e) = window.show() {
                 eprintln!("Failed to show window: {}", e);
                 return;
             }
-            if let Err(e) = window.set_focus() {
-                eprintln!("Failed to focus window: {}", e);
+            if cfg!(not(target_os = "windows")) {
+                if let Err(e) = window.set_focus() {
+                    eprintln!("Failed to focus window: {}", e);
+                }
             }
         }
 
@@ -589,8 +604,10 @@ fn handle_toggle_dashboard<R: Runtime>(app: &AppHandle<R>) {
                 if let Err(e) = dashboard_window.show() {
                     eprintln!("Failed to show dashboard window: {}", e);
                 }
-                if let Err(e) = dashboard_window.set_focus() {
-                    eprintln!("Failed to focus dashboard window: {}", e);
+                if cfg!(not(target_os = "windows")) {
+                    if let Err(e) = dashboard_window.set_focus() {
+                        eprintln!("Failed to focus dashboard window: {}", e);
+                    }
                 }
             }
             Err(e) => {
@@ -613,8 +630,9 @@ fn handle_focus_input<R: Runtime>(app: &AppHandle<R>) {
         if let Ok(false) = window.is_visible() {
             let _ = window.show();
         }
-
-        let _ = window.set_focus();
+        if cfg!(not(target_os = "windows")) {
+            let _ = window.set_focus();
+        }
         let _ = window.emit("focus-text-input", json!({}));
     }
 }

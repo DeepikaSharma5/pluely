@@ -5,6 +5,7 @@ import {
   isMacOS,
   validateShortcutKey,
   formatShortcutKeyForDisplay,
+  isWindows,
 } from "@/lib";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -118,8 +119,10 @@ export const ShortcutRecorder = ({
 
   useEffect(() => {
     if (isRecording) {
-      // Focus the window to ensure key events are captured
-      window.focus();
+      // Avoid stealing OS focus on Windows
+      if (!isWindows()) {
+        window.focus();
+      }
 
       window.addEventListener("keydown", handleKeyDown, true);
       window.addEventListener("keyup", handleKeyUp, true);

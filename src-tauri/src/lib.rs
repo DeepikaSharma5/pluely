@@ -17,6 +17,15 @@ use speaker::VadConfig;
 #[allow(deprecated)]
 use tauri_nspanel::{cocoa::appkit::NSWindowCollectionBehavior, panel_delegate, WebviewWindowExt};
 
+#[cfg(target_os = "windows")]
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(target_os = "windows")]
+use windows::Win32::Foundation::HWND;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+};
+
 #[derive(Default)]
 pub struct AudioState {
     stream_task: Arc<Mutex<Option<JoinHandle<()>>>>,
@@ -117,7 +126,9 @@ pub fn run() {
             // Setup main window positioning
             window::setup_main_window(app).expect("Failed to setup main window");
             #[cfg(target_os = "macos")]
-            init(app.app_handle());
+            init_macos(app.app_handle());
+            #[cfg(target_os = "windows")]
+            init_windows(app.app_handle());
 
             let app_handle = app.handle();
             if app_handle.get_webview_window("dashboard").is_none() {
@@ -210,7 +221,7 @@ pub fn run() {
 
 #[cfg(target_os = "macos")]
 #[allow(deprecated, unexpected_cfgs)]
-fn init(app_handle: &AppHandle) {
+fn init_macos(app_handle: &AppHandle) {
     let window: WebviewWindow = app_handle.get_webview_window("main").unwrap();
 
     let panel = window.to_panel().unwrap();
@@ -252,4 +263,35 @@ fn init(app_handle: &AppHandle) {
     );
 
     panel.set_delegate(delegate);
+}
+
+#[cfg(target_os = "windows")]
+fn init_windows(app_handle: &AppHandle) {
+    let window: WebviewWindow = app_handle.get_webview_window("main").unwrap();
+    
+    // Apply WS_EX_NOACTIVATE to prevent window from stealing focus
+    apply_noactivate_style(&window);
+}
+
+#[cfg(target_os = "windows")]
+fn apply_noactivate_style(window: &WebviewWindow) {
+    unsafe {
+        // Get the HWND from the raw window handle
+        if let Ok(handle) = window.window_handle() {
+            if let RawWindowHandle::Win32(win32_handle) = handle.as_raw() {
+                let hwnd = HWND(win32_handle.hwnd.get() as isize);
+                
+                // Get current extended window styles
+                let current_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                
+                // Add WS_EX_NOACTIVATE flag
+                let new_style = current_style | WS_EX_NOACTIVATE.0 as isize;
+                
+                // Apply the new style
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
+                
+                println!("[info]: Applied WS_EX_NOACTIVATE to main window");
+            }
+        }
+    }
 }
